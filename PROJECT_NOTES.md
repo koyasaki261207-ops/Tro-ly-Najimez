@@ -154,6 +154,13 @@
   * **Lớp phòng vệ bóc tách tự động (Client-Side Heuristic Fallback):** Hàm `extractVocabListFromText` bóc tách độc lập toàn bộ danh sách từ vựng (từ, phiên âm IPA, nghĩa tiếng Việt, câu ví dụ) từ văn bản AI phản hồi. Kể cả khi AI quên xuất thẻ action hoặc bị lỗi mạng/cắt cụt thẻ, hệ thống client vẫn tự động nhận diện và lưu 100% từ vựng vào Sổ Từ Vựng ngay trên Turn 1.
   * **Xử lý tức thì phản hồi bổ sung (Instant Follow-up Interceptor):** Nếu người dùng nhắn *"Lưu vào sổ từ vựng"*, *"Chưa lưu mà"*, *"Lưu hết từ đi"*, hệ thống lập tức quét ngược tin nhắn gần nhất của trợ lý, bóc tách và nạp thẳng vào cơ sở dữ liệu với tốc độ tức thì (<250ms), hiển thị thẻ hành động kèm nút hoàn tác mà không bắt người dùng phải đợi hay tốn thêm lượt trao đổi.
 
+### 2.6. Đồng Nhất Đối Tượng & Gom Nhóm Nợ Ròng Thông Minh (Canonical Person-Centric Net Debt Aggregation)
+* **Khắc phục triệt để lỗi tạo 2 mục khi một người trả nợ xong và nợ lại:**
+  * **Nguyên nhân cốt lõi:** Khi một người (như *Lê Thanh Khang* hay *Giản Thanh Việt Thái*) trả hết nợ, rồi sau đó mượn lại nhưng câu lệnh tạo nợ hoặc nhập form dùng tên ngắn (*"Khang"*, *"Thái"*), cơ chế nhóm nợ cũ gom nhóm theo khóa chuỗi thô `name.toLowerCase()`. Dù cả 2 mục đều tìm ra hồ sơ danh bạ mang tên đầy đủ, nhưng chúng bị lưu thành 2 khóa riêng biệt trong `personMap` dẫn đến sinh ra 2 thẻ riêng biệt trên giao diện (1 thẻ 0đ *"Đã thanh toán hết"* và 1 thẻ mới *"Họ nợ bạn"*).
+  * **Thuật toán Gom Nhóm Đối Tượng Chuẩn Hóa (`renderDebtsUI` trong `debt.js`):** Khi quét từng khoản nợ, hệ thống trước hết đối chiếu với `contactsMap` để lấy tên chuẩn hóa chính thức (`canonicalName`). Sau đó, duyệt qua các đối tượng đã nhóm bằng hàm so khớp thông minh `matchPersonName(p.name, name)` để gộp 100% tất cả các khoản nợ cũ và mới của cùng một người vào DUY NHẤT một mục, cập nhật số dư ròng và tự động chuyển trạng thái từ *"Đã thanh toán hết"* sang *"Họ nợ bạn"* (hoặc ngược lại).
+  * **Chuẩn Hóa Ngay Khi Tạo Mới (`copilot.js` & `finance.js`):** Bất kể người dùng tạo nợ bằng giọng nói, chat Copilot hay gõ form với tên gọi tắt (*"Khang"*, *"Thái"*), hệ thống tự động tra cứu danh bạ để lưu ngay tên đầy đủ chính thức (*"Lê Thanh Khang"*, *"Giản Thanh Việt Thái"*).
+  * **Tự Động Chữa Lành Dữ Liệu Cũ (`healLedgerData` trong `storage.js`):** Tự động quét và chuẩn hóa toàn bộ các bản ghi nợ cũ đang mang tên tắt thành tên đầy đủ chính thức, tự động đồng bộ lên Firebase Cloud Firestore để mọi thiết bị (iPhone, máy tính) luôn có danh bạ nợ sạch sẽ, chính xác tuyệt đối.
+
 ---
 
 ## 4. Định Hướng Kiến Trúc & Quy Chuẩn (Code Modularization)

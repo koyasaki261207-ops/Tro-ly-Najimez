@@ -125,6 +125,34 @@ function healLedgerData(data) {
 
   // Đã bỏ bước tự động quét lại mọi giao dịch cũ sang Sổ Nợ để tránh gạch oan các khoản nợ mới thêm
 
+  // Chuẩn hóa đồng nhất tên người trong Sổ Nợ dựa theo danh bạ và tên đầy đủ (Canonical Person Deduplication)
+  // Ngăn chặn tạo 2 mục trùng lặp khi trả nợ xong và nợ lại (VD: "Khang" <-> "Lê Thanh Khang", "Thái" <-> "Giản Thanh Việt Thái")
+  if (Array.isArray(data.debts)) {
+    const contactsMap = data.contacts || {};
+    data.debts.forEach(d => {
+      const rawName = (d.person || '').trim();
+      if (!rawName) return;
+
+      const profile = contactsMap[rawName.toLowerCase()] ||
+        Object.values(contactsMap).find(c => matchPersonName(c.name, rawName));
+
+      if (profile && profile.name && profile.name !== d.person) {
+        d.person = profile.name;
+        changed = true;
+      } else {
+        const longerMatch = data.debts.find(other =>
+          other.person &&
+          other.person.trim().length > rawName.length &&
+          matchPersonName(other.person, rawName)
+        );
+        if (longerMatch && longerMatch.person.trim() !== d.person) {
+          d.person = longerMatch.person.trim();
+          changed = true;
+        }
+      }
+    });
+  }
+
   // Đảm bảo mỗi giao dịch có mã định danh id duy nhất
   if (Array.isArray(data.transactions)) {
     data.transactions.forEach((t, idx) => {
@@ -260,6 +288,9 @@ function healLedgerData(data) {
   if (changed) {
     try {
       localStorage.setItem(getCurrentLedgerKey(), JSON.stringify(data));
+      if (typeof syncLedgerToFirebase === 'function') {
+        syncLedgerToFirebase(data, true);
+      }
     } catch (e) { }
   }
   return data;

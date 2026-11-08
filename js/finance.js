@@ -262,10 +262,16 @@ function initFinanceTab() {
 
       const attachedImg = typeof getFormAttachedDebtImage === 'function' ? getFormAttachedDebtImage() : null;
       const data = getLedgerData();
+      const contactsMap = data.contacts || {};
+      const matchedContact = contactsMap[person.toLowerCase()] ||
+        Object.values(contactsMap).find(c => matchPersonName(c.name, person));
+      const matchedDebt = (data.debts || []).find(d => matchPersonName(d.person, person));
+      const canonicalPerson = matchedContact ? matchedContact.name : (matchedDebt ? matchedDebt.person : person);
+
       const newDebt = {
         id: 'db-' + Date.now(),
         direction: direction,
-        person: person,
+        person: canonicalPerson,
         amount: amount,
         note: note || 'Khoản vay mượn',
         status: 'pending',

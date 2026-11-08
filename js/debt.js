@@ -18,11 +18,38 @@ function renderDebtsUI() {
   debts.forEach(d => {
     const name = (d.person || 'Người quen').trim();
     if (!name) return;
-    const key = name.toLowerCase();
-    if (!personMap.has(key)) {
-      const profile = contactsMap[key] || Object.values(contactsMap).find(c => matchPersonName(c.name, name)) || null;
-      personMap.set(key, {
-        name: (profile && profile.name) || name,
+
+    // 1. Tìm profile trong danh bạ contactsMap
+    const profile = contactsMap[name.toLowerCase()] ||
+      Object.values(contactsMap).find(c => matchPersonName(c.name, name)) || null;
+
+    // Tên chuẩn hóa đại diện cho người này (ưu tiên tên danh bạ hoặc tên đầy đủ)
+    const canonicalName = (profile && profile.name) ? profile.name : name;
+
+    // 2. Tìm xem trong personMap đã có đối tượng nào khớp với người này chưa (bằng canonicalName hoặc matchPersonName)
+    let matchedKey = null;
+    for (const [k, p] of personMap.entries()) {
+      if (
+        k === canonicalName.toLowerCase() ||
+        matchPersonName(p.name, name) ||
+        matchPersonName(p.name, canonicalName) ||
+        (profile && matchPersonName(p.name, profile.name))
+      ) {
+        matchedKey = k;
+        if (canonicalName.length > p.name.length) {
+          p.name = canonicalName;
+        }
+        if (profile && profile.avatar && !p.avatar) {
+          p.avatar = profile.avatar;
+        }
+        break;
+      }
+    }
+
+    if (!matchedKey) {
+      matchedKey = canonicalName.toLowerCase();
+      personMap.set(matchedKey, {
+        name: canonicalName,
         avatar: (profile && profile.avatar) || null,
         personNote: (profile && profile.note) || '',
         theyOweMe: 0,
@@ -31,7 +58,8 @@ function renderDebtsUI() {
         latestTimestamp: 0
       });
     }
-    const p = personMap.get(key);
+
+    const p = personMap.get(matchedKey);
     p.items.push(d);
     if (d.timestamp > p.latestTimestamp) {
       p.latestTimestamp = d.timestamp;
@@ -99,6 +127,12 @@ function renderDebtsUI() {
       netAmount: Math.abs(net),
       isPaid: !hasUnpaid || net === 0
     };
+  });
+
+  // Sắp xếp: Ai đang có nợ chưa thanh toán lên trước (theo thời gian giao dịch mới nhất), ai đã thanh toán hết xếp xuống dưới
+  contactsList.sort((a, b) => {
+    if (a.isPaid !== b.isPaid) return a.isPaid ? 1 : -1;
+    return (b.latestTimestamp || 0) - (a.latestTimestamp || 0);
   });
 
   // Thống kê tổng quan nợ ròng

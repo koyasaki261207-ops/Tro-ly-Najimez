@@ -1500,7 +1500,12 @@ function executeAction(action, data) {
     (action.type === 'debt' && /(?:đã\s+trả|trả\s+nợ|thanh\s+toán|tất\s+toán)/i.test(action.note || ''));
 
   if (isDebtSettlement) {
-    const targetPerson = (action.person || 'Người quen').trim();
+    const rawTarget = (action.person || 'Người quen').trim();
+    const contactsMap = data.contacts || {};
+    const matchedContact = contactsMap[rawTarget.toLowerCase()] ||
+      Object.values(contactsMap).find(c => matchPersonName(c.name, rawTarget));
+    const matchedDebt = (data.debts || []).find(d => matchPersonName(d.person, rawTarget));
+    const targetPerson = matchedContact ? matchedContact.name : (matchedDebt ? matchedDebt.person : rawTarget);
     const actionAmount = Math.abs(Number(action.amount) || 0);
     const actionDir = action.direction; // 'they_owe_me' (họ trả mình) hoặc 'i_owe_them' (mình trả họ)
 
@@ -1673,10 +1678,17 @@ function executeAction(action, data) {
 
   // 3. Sổ nợ mới
   if (action.type === 'debt') {
+    const rawPerson = (action.person || 'Người quen').trim();
+    const contactsMap = data.contacts || {};
+    const matchedContact = contactsMap[rawPerson.toLowerCase()] ||
+      Object.values(contactsMap).find(c => matchPersonName(c.name, rawPerson));
+    const matchedDebt = (data.debts || []).find(d => matchPersonName(d.person, rawPerson));
+    const canonicalPerson = matchedContact ? matchedContact.name : (matchedDebt ? matchedDebt.person : rawPerson);
+
     const debt = {
       id,
       direction: action.direction || 'they_owe_me',
-      person: action.person || 'Người quen',
+      person: canonicalPerson,
       amount: Math.abs(Number(action.amount) || 0),
       note: action.note || 'Khoản nợ',
       status: 'pending',
