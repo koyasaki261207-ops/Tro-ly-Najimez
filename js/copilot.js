@@ -1497,7 +1497,7 @@ function executeAction(action, data) {
 
   // 2. Thanh toán / Tất toán nợ (settle_debt)
   const isDebtSettlement = action.type === 'settle_debt' ||
-    (action.type === 'debt' && /(?:đã\s+trả|trả\s+nợ|thanh\s+toán|tất\s+toán)/i.test(action.note || ''));
+    (action.type === 'debt' && /^(?:đã\s+trả(?:\s+nợ)?|trả\s+nợ|thanh\s+toán\s+nợ|tất\s+toán(?:\s+nợ)?)(?:\s+(?:hết|xong))?$/i.test((action.note || '').trim()));
 
   if (isDebtSettlement) {
     const rawTarget = (action.person || 'Người quen').trim();

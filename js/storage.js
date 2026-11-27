@@ -78,10 +78,11 @@ function healLedgerData(data) {
   if (!data || !Array.isArray(data.debts)) return data;
   let changed = false;
 
-  const bogusPaidEntries = data.debts.filter(d =>
-    d.status !== 'paid' &&
-    /(?:đã\s+trả|trả\s+nợ|thanh\s+toán\s+nợ|tất\s+toán)/i.test(d.note || '')
-  );
+  const bogusPaidEntries = data.debts.filter(d => {
+    if (d.status === 'paid') return false;
+    const rawNote = (d.note || '').trim();
+    return /^(?:đã\s+trả(?:\s+nợ)?|trả\s+nợ|thanh\s+toán\s+nợ|tất\s+toán(?:\s+nợ)?)(?:\s+(?:hết|xong))?$/i.test(rawNote);
+  });
 
   bogusPaidEntries.forEach(bogus => {
     // Tìm khoản nợ gốc thực sự cùng đối tượng và cùng chiều
@@ -288,7 +289,7 @@ function healLedgerData(data) {
   if (changed) {
     try {
       localStorage.setItem(getCurrentLedgerKey(), JSON.stringify(data));
-      if (typeof syncLedgerToFirebase === 'function') {
+      if (!window.__isApplyingRemoteCloudUpdate && typeof syncLedgerToFirebase === 'function') {
         syncLedgerToFirebase(data, true);
       }
     } catch (e) { }
@@ -361,12 +362,33 @@ function getLedgerData() {
 function saveLedgerData(data) {
   try {
     const curKey = getCurrentLedgerKey();
-    localStorage.setItem(curKey, JSON.stringify(data));
+    const prevRaw = localStorage.getItem(curKey);
+    if (prevRaw) {
+      try {
+        const prevObj = JSON.parse(prevRaw);
+        const hasPrevRecords = prevObj && (
+          (Array.isArray(prevObj.debts) && prevObj.debts.length > 0) ||
+          (Array.isArray(prevObj.transactions) && prevObj.transactions.length > 0) ||
+          (Array.isArray(prevObj.calendarEvents) && prevObj.calendarEvents.length > 0)
+        );
+        if (hasPrevRecords) {
+          localStorage.setItem('najimez_ledger_backup_prev', prevRaw);
+        }
+      } catch (_) { }
+    }
+
+    const nowTs = Date.now();
+    data.updatedAt = nowTs;
+    const serialized = JSON.stringify(data);
+    localStorage.setItem(curKey, serialized);
+    localStorage.setItem('najimez_local_updated_at', String(nowTs));
+    localStorage.setItem('najimez_has_unsynced_changes', '1');
+
     const guestKey = window.APP_CONFIG && APP_CONFIG.ledgerKey;
     if (guestKey && curKey !== guestKey) {
-      localStorage.setItem(guestKey, JSON.stringify(data));
+      localStorage.setItem(guestKey, serialized);
     }
-    localStorage.setItem('najimez_ledger_backup_safety', JSON.stringify(data));
+    localStorage.setItem('najimez_ledger_backup_safety', serialized);
     if (typeof updateHeaderStats === 'function') updateHeaderStats();
     if (typeof renderFinanceTab === 'function') renderFinanceTab();
     if (typeof renderTodosTab === 'function') renderTodosTab();
@@ -379,6 +401,110 @@ function saveLedgerData(data) {
     console.warn('Lỗi lưu sổ cái:', e);
   }
 }
+
+function mergeLedgerItemsById(primaryArr, secondaryArr) {
+  const map = new Map();
+  const addItem = (item, preferNewer) => {
+    if (!item || typeof item !== 'object') return;
+    const key = item.id ? String(item.id) : JSON.stringify(item);
+    if (!map.has(key)) {
+      map.set(key, item);
+      return;
+    }
+    if (preferNewer) {
+      const existing = map.get(key);
+      const itemTime = Number(item.updatedAt || item.settledAt || item.timestamp || 0);
+      const existingTime = Number(existing.updatedAt || existing.settledAt || existing.timestamp || 0);
+      if (itemTime > existingTime) {
+        map.set(key, item);
+      }
+    }
+  };
+  (Array.isArray(primaryArr) ? primaryArr : []).forEach(x => addItem(x, false));
+  (Array.isArray(secondaryArr) ? secondaryArr : []).forEach(x => addItem(x, true));
+  return Array.from(map.values()).sort((a, b) => (Number(b.timestamp || 0) - Number(a.timestamp || 0)));
+}
+window.mergeLedgerItemsById = mergeLedgerItemsById;
+
+function exportLedgerBackupJSON() {
+  const ledger = getLedgerData();
+  const payload = {
+    version: 1,
+    exportedAt: Date.now(),
+    exportedAtISO: new Date().toISOString(),
+    ledger,
+    vocabNotebook: (() => {
+      try { return JSON.parse(localStorage.getItem('NAJIMEZ_VOCAB_NOTEBOOK_V1') || '[]'); } catch (_) { return []; }
+    })(),
+    homeLocation: (() => {
+      try { return JSON.parse(localStorage.getItem('najimez_home_location') || 'null'); } catch (_) { return null; }
+    })()
+  };
+
+  const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+  const url = URL.createObjectURL(blob);
+  const d = new Date();
+  const stamp = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = `najimez-backup-${stamp}.json`;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+
+  if (typeof showAppToast === 'function') {
+    showAppToast(`Đã xuất file sao lưu (${(ledger.debts || []).length} khoản nợ, ${(ledger.transactions || []).length} giao dịch).`, 'success');
+  }
+}
+window.exportLedgerBackupJSON = exportLedgerBackupJSON;
+
+function importLedgerBackupJSON(rawInput, mergeMode = true) {
+  const parsed = typeof rawInput === 'string' ? JSON.parse(rawInput) : rawInput;
+  if (!parsed || typeof parsed !== 'object') {
+    throw new Error('File sao lưu không hợp lệ');
+  }
+  const incoming = parsed.ledger && typeof parsed.ledger === 'object' ? parsed.ledger : parsed;
+  if (!Array.isArray(incoming.debts) && !Array.isArray(incoming.transactions) && !Array.isArray(incoming.calendarEvents)) {
+    throw new Error('Không tìm thấy dữ liệu sổ nợ hoặc thu chi trong file');
+  }
+
+  const current = getLedgerData();
+  const nextData = mergeMode ? {
+    ...current,
+    transactions: mergeLedgerItemsById(current.transactions, incoming.transactions),
+    debts: mergeLedgerItemsById(current.debts, incoming.debts),
+    tasks: mergeLedgerItemsById(current.tasks, incoming.tasks),
+    calendarEvents: mergeLedgerItemsById(current.calendarEvents, incoming.calendarEvents),
+    bank: { ...(incoming.bank || {}), ...(current.bank || {}) },
+    contacts: { ...(incoming.contacts || {}), ...(current.contacts || {}) }
+  } : {
+    ...current,
+    transactions: Array.isArray(incoming.transactions) ? incoming.transactions : [],
+    debts: Array.isArray(incoming.debts) ? incoming.debts : [],
+    tasks: Array.isArray(incoming.tasks) ? incoming.tasks : [],
+    calendarEvents: Array.isArray(incoming.calendarEvents) ? incoming.calendarEvents : [],
+    bank: incoming.bank || current.bank || {},
+    contacts: incoming.contacts || {}
+  };
+
+  const healed = healLedgerData(nextData);
+  saveLedgerData(healed);
+
+  if (Array.isArray(parsed.vocabNotebook) && parsed.vocabNotebook.length > 0) {
+    try {
+      const curVocab = JSON.parse(localStorage.getItem('NAJIMEZ_VOCAB_NOTEBOOK_V1') || '[]');
+      const mergedVocab = mergeLedgerItemsById(curVocab, parsed.vocabNotebook);
+      localStorage.setItem('NAJIMEZ_VOCAB_NOTEBOOK_V1', JSON.stringify(mergedVocab));
+    } catch (_) { }
+  }
+
+  if (typeof showAppToast === 'function') {
+    showAppToast(`Đã khôi phục dữ liệu: ${(healed.debts || []).length} khoản nợ, ${(healed.transactions || []).length} giao dịch!`, 'success');
+  }
+  return healed;
+}
+window.importLedgerBackupJSON = importLedgerBackupJSON;
 
 function formatCurrency(amount) {
   return new Intl.NumberFormat('vi-VN', { style: 'currency', currency: 'VND' }).format(amount).replace('₫', 'đ');

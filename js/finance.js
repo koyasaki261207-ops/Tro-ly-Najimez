@@ -235,6 +235,38 @@ function initFinanceTab() {
   if (btnCloseDebt) btnCloseDebt.addEventListener('click', closeDebtForm);
   if (btnCancelDebt) btnCancelDebt.addEventListener('click', closeDebtForm);
 
+  // Sao lưu & khôi phục dữ liệu JSON (chống mất dữ liệu khi Cloud lỗi)
+  const btnExportBackup = document.getElementById('btnExportLedgerBackup');
+  const btnImportBackup = document.getElementById('btnImportLedgerBackup');
+  const backupFileInput = document.getElementById('ledgerBackupFileInput');
+
+  if (btnExportBackup && typeof exportLedgerBackupJSON === 'function') {
+    btnExportBackup.addEventListener('click', () => {
+      exportLedgerBackupJSON();
+    });
+  }
+  if (btnImportBackup && backupFileInput && typeof importLedgerBackupJSON === 'function') {
+    btnImportBackup.addEventListener('click', () => {
+      backupFileInput.click();
+    });
+    backupFileInput.addEventListener('change', async (e) => {
+      const file = e.target.files && e.target.files[0];
+      if (!file) return;
+      try {
+        const text = await file.text();
+        importLedgerBackupJSON(text, true);
+      } catch (err) {
+        if (typeof showAppToast === 'function') {
+          showAppToast('Không thể nhập file sao lưu: ' + (err.message || 'Định dạng không hợp lệ'), 'error');
+        } else {
+          alert('Không thể nhập file sao lưu: ' + (err.message || 'Định dạng không hợp lệ'));
+        }
+      } finally {
+        backupFileInput.value = '';
+      }
+    });
+  }
+
   if (btnSaveDebt) {
     btnSaveDebt.addEventListener('click', () => {
       const direction = debtDirSelect ? debtDirSelect.value : 'they_owe_me';

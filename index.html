@@ -25,7 +25,7 @@
   <!-- Favicon Najimez -->
   <link rel="icon" type="image/jpeg" href="assets/najimez.jpg">
 
-  <link rel="stylesheet" href="style.css?v=3.95.33">
+  <link rel="stylesheet" href="style.css?v=3.95.34">
   <link rel="stylesheet" href="css/map-location.css?v=3.95.25">
   <link rel="stylesheet" href="css/language-learning.css?v=3.95.7">
   <link rel="stylesheet" href="css/language-tutor.css?v=3.95.8">
@@ -412,6 +412,13 @@
                 </div>
                 <div class="card-header-right">
                   <span class="badge-tag-count" id="debtContactsCount">0 người</span>
+                  <button type="button" class="btn-mini-backup" id="btnExportLedgerBackup" title="Xuất file sao lưu JSON">
+                    <i class="fa-solid fa-download"></i>
+                  </button>
+                  <button type="button" class="btn-mini-backup" id="btnImportLedgerBackup" title="Nhập &amp; gộp dữ liệu từ file sao lưu JSON">
+                    <i class="fa-solid fa-upload"></i>
+                  </button>
+                  <input type="file" id="ledgerBackupFileInput" accept=".json,application/json" style="display: none;" />
                   <button type="button" class="btn-mini-add primary" id="btnToggleAddDebt">
                     <i class="fa-solid fa-plus"></i> Ghi Nợ Mới
                   </button>
@@ -3550,13 +3557,13 @@
   <script src="https://cdnjs.cloudflare.com/ajax/libs/dompurify/3.1.6/purify.min.js"></script>
   <!-- Các module chức năng theo chuẩn Code Modularization -->
   <script src="js/config.js?v=3.95.33"></script>
-  <script src="js/storage.js?v=3.95.33"></script>
-  <script src="js/ui.js?v=3.95.27"></script>
+  <script src="js/storage.js?v=3.95.34"></script>
+  <script src="js/ui.js?v=3.95.34"></script>
   <script src="js/vietqr.js?v=3.55.0"></script>
   <script src="js/bill-image.js?v=3.95.10"></script>
   <script src="js/debt.js?v=3.95.33"></script>
   <script src="js/debt-profile.js?v=3.55.0"></script>
-  <script src="js/finance.js?v=3.95.33"></script>
+  <script src="js/finance.js?v=3.95.34"></script>
   <script src="js/todos.js?v=3.55.0"></script>
   <script src="js/event-theme.js?v=3.55.0"></script>
   <script src="js/calendar.js?v=3.55.0"></script>
@@ -3569,10 +3576,10 @@
   <script src="js/language-tutor.js?v=3.95.8"></script>
   <script src="js/voice-settings.js?v=3.55.0"></script>
   <script src="js/copilot-image.js?v=3.60.1"></script>
-  <script src="js/copilot.js?v=3.95.33"></script>
+  <script src="js/copilot.js?v=3.95.34"></script>
   <script src="js/stars.js?v=3.55.0"></script>
   <script src="js/auth.js?v=3.95.33"></script>
-  <script src="js/firebase-sync.js?v=3.95.33"></script>
+  <script src="js/firebase-sync.js?v=3.95.34"></script>
   <script src="js/data-rescue.js?v=3.95.33"></script>
   <script src="js/friends.js?v=3.77.0"></script>
   <script src="js/friends-ui.js?v=3.77.0"></script>

@@ -15,6 +15,8 @@ const NAJIMEZ_FIREBASE_CONFIG = {
 };
 
 const FIREBASE_LAST_SYNC_STORAGE = 'najimez_firebase_last_sync';
+const LEDGER_UPDATED_AT_KEY = 'najimez_local_updated_at';
+const LEDGER_UNSYNCED_KEY = 'najimez_has_unsynced_changes';
 
 let firebaseApp = null;
 let firestoreDb = null;
@@ -23,6 +25,26 @@ let isCloudSyncing = false;
 let isApplyingRemoteUpdate = false;
 let autoSyncTimer = null;
 let pendingSyncData = null;
+let hasPermissionDeniedAlerted = false;
+
+function handleFirestoreSyncError(err, context) {
+  const msg = (err && err.message) || String(err || '');
+  const isPermDenied = (err && err.code === 'permission-denied') || /permission|insufficient/i.test(msg);
+  if (isPermDenied) {
+    try { localStorage.setItem(LEDGER_UNSYNCED_KEY, '1'); } catch (_) { }
+    console.warn(`[Firebase] Từ chối quyền truy cập (${context}):`, msg);
+    if (!hasPermissionDeniedAlerted) {
+      hasPermissionDeniedAlerted = true;
+      const alertText = '⚠️ Đồng bộ Cloud Firestore đang bị từ chối quyền (Rules Test Mode 30 ngày có thể đã hết hạn). Dữ liệu mới của bạn vẫn được lưu cục bộ trên máy này.';
+      if (typeof showAppToast === 'function') {
+        showAppToast(alertText, 'warning', 10000);
+      }
+    }
+    return true;
+  }
+  console.warn(`[Firebase] Tự động đồng bộ lỗi (${context}):`, msg);
+  return false;
+}
 
 // Lấy mã đồng bộ tài khoản Google hiện tại
 function getFirebaseSyncKey() {
@@ -128,7 +150,7 @@ function subscribeToCloudChanges() {
     // Tự động áp dụng dữ liệu mới nhất từ đám mây
     applyRemoteCloudData(cloudData);
   }, (err) => {
-    console.warn('[Firebase] Realtime snapshot listener warning:', err);
+    handleFirestoreSyncError(err, 'onSnapshot');
   });
 }
 
@@ -146,9 +168,25 @@ function applyRemoteCloudData(cloudData) {
 
   try {
     isApplyingRemoteUpdate = true;
+    window.__isApplyingRemoteCloudUpdate = true;
+    const targetKey = typeof getCurrentLedgerKey === 'function' ? getCurrentLedgerKey() : APP_CONFIG.ledgerKey;
+    const prevRaw = localStorage.getItem(targetKey);
+    if (prevRaw) {
+      try { localStorage.setItem('najimez_ledger_backup_prev', prevRaw); } catch (_) { }
+    }
+
     const currentLocal = typeof getLedgerData === 'function' ? getLedgerData() : {};
+    const cloudTime = Number(cloudData.clientUpdatedAt) || 0;
+    const localTime = Number(currentLocal.updatedAt) || Number(localStorage.getItem(LEDGER_UPDATED_AT_KEY)) || 0;
+    const hasUnsynced = localStorage.getItem(LEDGER_UNSYNCED_KEY) === '1';
+    const shouldProtectLocal = hasUnsynced || (cloudTime > 0 && localTime > cloudTime);
 
     const resolveList = (cloudArr, localArr) => {
+      if (shouldProtectLocal && typeof window.mergeLedgerItemsById === 'function') {
+        const cArr = Array.isArray(cloudArr) ? cloudArr : [];
+        const lArr = Array.isArray(localArr) ? localArr : [];
+        return window.mergeLedgerItemsById(cArr, lArr);
+      }
       if (Array.isArray(cloudArr)) return cloudArr;
       if (Array.isArray(localArr)) return localArr;
       return [];
@@ -164,8 +202,9 @@ function applyRemoteCloudData(cloudData) {
       debts: safeDebts,
       tasks: safeTasks,
       calendarEvents: safeEvents,
-      bank: { ...(currentLocal.bank || {}), ...(cloudData.bank || {}) },
-      contacts: { ...(currentLocal.contacts || {}) , ...(cloudData.contacts || {}) }
+      bank: shouldProtectLocal ? { ...(cloudData.bank || {}), ...(currentLocal.bank || {}) } : { ...(currentLocal.bank || {}), ...(cloudData.bank || {}) },
+      contacts: shouldProtectLocal ? { ...(cloudData.contacts || {}), ...(currentLocal.contacts || {}) } : { ...(currentLocal.contacts || {}), ...(cloudData.contacts || {}) },
+      updatedAt: shouldProtectLocal ? Math.max(localTime, cloudTime, Date.now()) : (cloudTime || Date.now())
     };
 
     // Đồng bộ cài đặt vòng quay may mắn nếu có
@@ -196,14 +235,24 @@ function applyRemoteCloudData(cloudData) {
     const healed = typeof healLedgerData === 'function' ? healLedgerData(mergedData) : mergedData;
 
     // Lưu vào LocalStorage riêng biệt theo tài khoản
-    const targetKey = typeof getCurrentLedgerKey === 'function' ? getCurrentLedgerKey() : APP_CONFIG.ledgerKey;
     localStorage.setItem(targetKey, JSON.stringify(healed));
+    localStorage.setItem(LEDGER_UPDATED_AT_KEY, String(healed.updatedAt || cloudTime || Date.now()));
     const guestKey = window.APP_CONFIG && APP_CONFIG.ledgerKey;
     if (guestKey && targetKey !== guestKey) {
       localStorage.setItem(guestKey, JSON.stringify(healed));
     }
     localStorage.setItem('najimez_ledger_backup_safety', JSON.stringify(healed));
-    localStorage.setItem(FIREBASE_LAST_SYNC_STORAGE, Date.now().toString());
+
+    if (shouldProtectLocal) {
+      setTimeout(() => {
+        if (window.currentUserUid && typeof syncLedgerToFirebase === 'function') {
+          syncLedgerToFirebase(healed, true);
+        }
+      }, 400);
+    } else {
+      localStorage.removeItem(LEDGER_UNSYNCED_KEY);
+      localStorage.setItem(FIREBASE_LAST_SYNC_STORAGE, Date.now().toString());
+    }
 
     // Đồng bộ Sổ từ vựng ngoại ngữ cá nhân
     try {
@@ -259,9 +308,8 @@ function applyRemoteCloudData(cloudData) {
   } catch (e) {
     console.error('[Firebase] Lỗi áp dụng dữ liệu đám mây:', e);
   } finally {
-    setTimeout(() => {
-      isApplyingRemoteUpdate = false;
-    }, 300);
+    isApplyingRemoteUpdate = false;
+    window.__isApplyingRemoteCloudUpdate = false;
   }
 }
 
@@ -336,9 +384,11 @@ function syncLedgerToFirebase(data, isImmediate = false) {
       };
 
       await docRef.set(payload, { merge: true });
+      localStorage.removeItem(LEDGER_UNSYNCED_KEY);
+      localStorage.setItem(LEDGER_UPDATED_AT_KEY, String(payload.clientUpdatedAt));
       localStorage.setItem(FIREBASE_LAST_SYNC_STORAGE, Date.now().toString());
     } catch (err) {
-      console.warn('[Firebase] Tự động đồng bộ lỗi (sẽ thử lại khi có mạng):', err.message || err);
+      handleFirestoreSyncError(err, 'push');
     } finally {
       isCloudSyncing = false;
       if (pendingSyncData) {
@@ -380,7 +430,33 @@ async function syncOrMigrateUserData() {
     const docSnap = await docRef.get();
 
     if (docSnap.exists) {
-      // Đã có dữ liệu trên Cloud cho tài khoản Google này -> Nạp về máy
+      // Bảo vệ các khoản mới ghi ở chế độ Khách (trước khi onAuthStateChanged xong)
+      const guestKey = APP_CONFIG.ledgerKey;
+      const userKey = getCurrentLedgerKey();
+      const lastSync = Number(localStorage.getItem(FIREBASE_LAST_SYNC_STORAGE)) || 0;
+      try {
+        const rawGuest = guestKey !== userKey ? localStorage.getItem(guestKey) : null;
+        if (rawGuest) {
+          const gData = JSON.parse(rawGuest);
+          const gUpdated = Number(gData && gData.updatedAt) || 0;
+          if (gUpdated > lastSync && typeof window.mergeLedgerItemsById === 'function') {
+            const uData = JSON.parse(localStorage.getItem(userKey) || '{}');
+            const mergedLocal = {
+              ...uData,
+              transactions: window.mergeLedgerItemsById(uData.transactions, gData.transactions),
+              debts: window.mergeLedgerItemsById(uData.debts, gData.debts),
+              tasks: window.mergeLedgerItemsById(uData.tasks, gData.tasks),
+              calendarEvents: window.mergeLedgerItemsById(uData.calendarEvents, gData.calendarEvents),
+              updatedAt: Math.max(Number(uData.updatedAt || 0), gUpdated)
+            };
+            localStorage.setItem(userKey, JSON.stringify(mergedLocal));
+            localStorage.setItem(LEDGER_UPDATED_AT_KEY, String(mergedLocal.updatedAt));
+            localStorage.setItem(LEDGER_UNSYNCED_KEY, '1');
+          }
+        }
+      } catch (_) { }
+
+      // Nạp từ Cloud an toàn (tự động gộp nếu máy đang có thay đổi chưa đồng bộ)
       applyRemoteCloudData(docSnap.data());
     } else {
       // Tài khoản Google mới -> Kiểm tra và di chuyển dữ liệu từ Khách sang
@@ -423,7 +499,7 @@ async function syncOrMigrateUserData() {
       }
     }
   } catch (err) {
-    console.warn('[Firebase] Lỗi đồng bộ khi đăng nhập:', err);
+    handleFirestoreSyncError(err, 'syncOrMigrateUserData');
   }
 }
 

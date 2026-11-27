@@ -434,3 +434,86 @@ function showAppConfirm(message, options = {}) {
   });
 }
 
+function showAppToast(message, type = 'info', durationMs = 4500) {
+  if (!message) return;
+  let container = document.getElementById('appToastContainer');
+  if (!container) {
+    container = document.createElement('div');
+    container.id = 'appToastContainer';
+    container.style.cssText = [
+      'position:fixed',
+      'right:20px',
+      'bottom:20px',
+      'z-index:99999',
+      'display:flex',
+      'flex-direction:column',
+      'gap:10px',
+      'max-width:min(420px, calc(100vw - 32px))',
+      'pointer-events:none'
+    ].join(';');
+    document.body.appendChild(container);
+  }
+
+  const palette = {
+    success: { bg: 'rgba(16, 185, 129, 0.95)', border: '#34d399', icon: 'fa-circle-check' },
+    warning: { bg: 'rgba(217, 119, 6, 0.95)', border: '#fbbf24', icon: 'fa-triangle-exclamation' },
+    error: { bg: 'rgba(225, 29, 72, 0.95)', border: '#fb7185', icon: 'fa-circle-exclamation' },
+    info: { bg: 'rgba(30, 41, 59, 0.96)', border: '#818cf8', icon: 'fa-circle-info' }
+  }[type] || { bg: 'rgba(30, 41, 59, 0.96)', border: '#818cf8', icon: 'fa-circle-info' };
+
+  const toast = document.createElement('div');
+  toast.style.cssText = [
+    `background:${palette.bg}`,
+    `border:1px solid ${palette.border}`,
+    'color:#f8fafc',
+    'padding:12px 14px',
+    'border-radius:12px',
+    'box-shadow:0 12px 30px rgba(0,0,0,0.45)',
+    'backdrop-filter:blur(10px)',
+    'font-size:0.84rem',
+    'line-height:1.45',
+    'display:flex',
+    'align-items:flex-start',
+    'gap:10px',
+    'pointer-events:auto',
+    'transition:opacity 0.25s ease, transform 0.25s ease',
+    'opacity:0',
+    'transform:translateY(10px)'
+  ].join(';');
+
+  const iconEl = document.createElement('i');
+  iconEl.className = `fa-solid ${palette.icon}`;
+  iconEl.style.marginTop = '2px';
+
+  const textEl = document.createElement('div');
+  textEl.style.flex = '1';
+  textEl.textContent = message;
+
+  const closeEl = document.createElement('button');
+  closeEl.type = 'button';
+  closeEl.innerHTML = '&times;';
+  closeEl.style.cssText = 'background:none;border:none;color:#e2e8f0;font-size:18px;line-height:1;cursor:pointer;padding:0 2px;';
+  closeEl.addEventListener('click', () => toast.remove());
+
+  toast.appendChild(iconEl);
+  toast.appendChild(textEl);
+  toast.appendChild(closeEl);
+  container.appendChild(toast);
+
+  requestAnimationFrame(() => {
+    toast.style.opacity = '1';
+    toast.style.transform = 'translateY(0)';
+  });
+
+  if (durationMs > 0) {
+    setTimeout(() => {
+      toast.style.opacity = '0';
+      toast.style.transform = 'translateY(10px)';
+      setTimeout(() => toast.remove(), 260);
+    }, durationMs);
+  }
+}
+window.showAppToast = showAppToast;
+window.showCustomToast = showAppToast;
+
+
